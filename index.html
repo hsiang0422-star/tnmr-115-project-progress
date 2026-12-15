@@ -124,6 +124,12 @@ h2{font-size:16px;margin:0 0 10px}
 <p class="sub">資料快照：來源試算表「115學年度臺南特教工程執行進度總覽」（內建快照更新於 2026-11-22）。<a href="https://docs.google.com/spreadsheets/d/1ocB5KTsdMfxwsoi3hO2SZsPs2aGNNsGs_efBiMlikzY/edit" target="_blank" rel="noopener">開啟原始試算表 ↗</a></p>
 <p><a class="site-link" href="https://hsiang0422-star.github.io/tnmr-115-construction-progress/">工程追蹤3D島嶼 ↗</a></p>
 
+<nav class="seg" aria-label="工程分類" id="project-views" style="margin:12px 0;display:flex;gap:.75rem;flex-wrap:wrap">
+  <a class="site-link" id="active-view" href="#ongoing">進行中工程</a>
+  <a class="site-link" id="completed-view" href="#completed">已完成工程</a>
+</nav>
+<h2 id="view-title">進行中工程</h2>
+<p id="completion-note" class="note" hidden>共融遊具改建工程已完成。以下保留來源試算表的任務進度、期程及照片紀錄；個別任務狀態依原始資料顯示。</p>
 <p class="sub" id="live" role="status">即時連動：連線中…</p>
 <section class="kpis" id="kpis"></section>
 <section class="projects" id="projects" role="group" aria-label="工程專案"></section>
@@ -1103,7 +1109,9 @@ function normalize(p){
 }
 PROJECTS.forEach(normalize);
 
-let state = {sel:0, scope:'all', filter:'all'};
+let state = {sel:1, scope:'all', filter:'all'};
+const completedProjectIndexes = new Set([0]); // 已確認歸檔：共融遊具改建工程
+const viewProjects = () => PROJECTS.map((p,i)=>[p,i]).filter(([,i]) => completedProjectIndexes.has(i) === (location.hash === '#completed'));
 const pct = d => (t(d) - t(RANGE_START)) / (t(RANGE_END) - t(RANGE_START)) * 100;
 const clamp = (v) => Math.max(0, Math.min(100, v));
 const fmt = d => d ? d.replace(/-/g,'/') : '—';
@@ -1114,17 +1122,17 @@ function allOverdue(p){ return p.tasks.filter(x => x.st==='overdue').length; }
 function renderKPIs(){
   const done = PROJECTS.reduce((a,p)=>a+p.done,0), total = PROJECTS.reduce((a,p)=>a+p.total,0);
   const od = PROJECTS.reduce((a,p)=>a+allOverdue(p),0);
-  const doing = PROJECTS.filter(p=>p.tasks.some(x=>x.st==='doing')).length;
+  const doing = PROJECTS.filter((p,i)=>!completedProjectIndexes.has(i) && p.tasks.some(x=>x.st==='doing')).length;
   document.getElementById('kpis').innerHTML = `
     <div class="kpi"><div class="lab">整體完成度</div><div class="val">${(done/total*100).toFixed(1)}%</div><div class="hint">${done} ／ ${total} 項</div></div>
-    <div class="kpi"><div class="lab">工程專案</div><div class="val">${PROJECTS.length}</div><div class="hint">已完工 0 案，進行中 ${doing} 案</div></div>
+    <div class="kpi"><div class="lab">工程專案</div><div class="val">${PROJECTS.length}</div><div class="hint">已完工 ${completedProjectIndexes.size} 案，進行中 ${doing} 案</div></div>
     <div class="kpi"><div class="lab">逾期未完成任務</div><div class="val" style="color:var(--overdue)">${od}</div><div class="hint">預定完成日已過</div></div>`;
 }
 
 function renderProjects(){
-  document.getElementById('projects').innerHTML = PROJECTS.map((p,i)=>`
+  document.getElementById('projects').innerHTML = viewProjects().map(([p,i])=>`
     <button class="pcard" type="button" data-i="${i}" aria-pressed="${state.sel===i}">
-      <div class="name">${esc(p.name)}</div>
+      <div class="name">${esc(p.name)}${completedProjectIndexes.has(i) ? "｜已完成" : ""}</div>
       <div class="meta">${p.done} ／ ${p.total} 項・${p.pct.toFixed(1)}%${allOverdue(p)?` ・逾期 ${allOverdue(p)}`:''}</div>
       <div class="bar"><i style="width:${p.pct}%"></i></div>
     </button>`).join('');
@@ -1209,7 +1217,7 @@ const projLinks = p => {
   return list.length ? `<span class="plinks">${list.map(([t,u]) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)} ↗</a>`).join('')}</span>` : '';
 };
 function renderGantt(){
-  const projs = state.scope==='all' ? PROJECTS.map((p,i)=>[p,i]) : [[PROJECTS[state.sel], state.sel]];
+  const projs = viewProjects().filter(([,i])=>state.scope==='all'||i===state.sel);
   let head = '';
   let rows = '';
   projs.forEach(([p,i]) => {
@@ -1301,7 +1309,7 @@ document.getElementById('filter').addEventListener('click', e => {
   state.filter = b.dataset.v; setPressed('filter', state.filter); renderGantt();
 });
 
-renderKPIs(); renderProjects(); renderGantt();
+renderKPIs();
 
 // ---- Live sync from the public Google Sheet (gviz JSON, no API key) ----
 // 施工照片清單。pid 對應工程編號（1–5），date 為上傳日期（YYYY-MM-DD），src 為 photos/ 資料夾內的檔名。
@@ -1371,9 +1379,10 @@ const PHOTOS = [
 ];
 let LB = [], lbI = 0; // 目前顯示的照片清單（依上傳日期新到舊）與目前索引
 function renderPhotos(){
-  LB = [...PHOTOS].sort((a,b) => b.date.localeCompare(a.date));
+  const indices = new Set(viewProjects().map(([,i])=>i+1));
+  LB = PHOTOS.filter(ph=>indices.has(ph.pid)).sort((a,b) => b.date.localeCompare(a.date));
   const card = ph => `<figure class="ph"><img src="${esc(ph.src)}" data-i="${LB.indexOf(ph)}" tabindex="0" role="button" aria-label="放大檢視 ${esc(ph.caption || PROJECTS[ph.pid-1].short)}" alt="${esc(ph.caption || PROJECTS[ph.pid-1].short)}" loading="lazy"><figcaption><b>${esc(ph.date.replace(/-/g,'/'))} 上傳</b>${ph.caption ? ' · ' + esc(ph.caption) : ''}</figcaption></figure>`;
-  document.getElementById('areas').innerHTML = PROJECTS.map((p,i) => {
+  document.getElementById('areas').innerHTML = viewProjects().map(([p,i]) => {
     const list = LB.filter(ph => ph.pid === i+1);
     if (!list.length) return `<section class="parea"><h3>${esc(p.name)}</h3><p class="empty">尚未上傳照片</p></section>`;
     // 依 zone（地點）分組，沒有 zone 的照片放在無標題的群組
@@ -1523,7 +1532,22 @@ async function syncAll(){
   renderKPIs(); renderProjects(); renderGantt();
   setLive(`已同步 ${fmtTime(lastSync)}（每 5 分鐘更新${ok < TABS.length ? '；部分分頁讀取失敗' : ''}）`);
 }
-renderPhotos();
+function renderView(){
+  const complete = location.hash === '#completed';
+  const items = viewProjects();
+  state = {sel:items[0]?.[1], scope:'all', filter:'all'};
+  const title = complete ? '已完成工程' : '進行中工程';
+  document.getElementById('view-title').textContent = title;
+  document.getElementById('completion-note').hidden = !complete;
+  document.getElementById('completed-view').setAttribute('aria-current', complete ? 'page' : 'false');
+  document.getElementById('active-view').setAttribute('aria-current', complete ? 'false' : 'page');
+  document.title = title + '｜工程進度甘特圖';
+  setPressed('scope',state.scope); setPressed('filter',state.filter);
+  if (!lb.hidden) closeLB();
+  renderProjects(); renderGantt(); renderPhotos();
+}
+window.addEventListener('hashchange',renderView);
+renderView();
 syncAll();
 setInterval(syncAll, 5 * 60 * 1000);
 </script>
